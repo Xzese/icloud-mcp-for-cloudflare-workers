@@ -296,7 +296,12 @@ export async function verifyMultipartDrive(options, { bytes = DRIVE_UPLOAD_PART_
     assert.equal(prepared.partBytes, DRIVE_UPLOAD_PART_BYTES);
     assert.deepEqual([allocations, transfers, commits], [0, 0, 0]);
     const first = new Uint8Array(DRIVE_UPLOAD_PART_BYTES).fill(90), firstHash = expectedHash(first.length);
-    const rejected = await request(`/api/drive/uploads/${operationId}/parts/1`, { body: first, binary: true, checksum: firstHash, wrongOrigin: true }); assert.equal(rejected.status, 403);
+    // Origin validation rejects before reading the body. Keep it small so the
+    // client receives the 403 without racing a still-in-progress upload.
+    const rejected = await request(`/api/drive/uploads/${operationId}/parts/1`, {
+      body: first.subarray(0, 1), binary: true, checksum: expectedHash(1), wrongOrigin: true,
+    });
+    assert.equal(rejected.status, 403, await rejected.text());
     const direct = await request(`/api/drive/uploads/${operationId}/content`, { body: new Uint8Array(), binary: true }); assert.equal(direct.status, 413);
     for (let offset = 0, part = 1; offset < bytes; offset += DRIVE_UPLOAD_PART_BYTES, part++) {
       const partBytes = Math.min(DRIVE_UPLOAD_PART_BYTES, bytes - offset), body = first.subarray(0, partBytes), checksum = expectedHash(partBytes);
