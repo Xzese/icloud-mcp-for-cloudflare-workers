@@ -18,11 +18,13 @@ export class CheckpointSHA256 extends _SHA256 {
     super();
     if (state) {
       const checked = HashCheckpoint.parse(state);
-      this.set(...checked.words); this.length = checked.bytes;
+      // Noble 2.5 stores the signed 32-bit chaining words in a protected Int32Array.
+      // Copy validated v1 words into that storage without changing the envelope.
+      this.S.set(checked.words); this.length = checked.bytes;
     }
   }
   checkpoint(): z.infer<typeof HashCheckpoint> {
     if (this.pos || this.finished || this.destroyed) throw new AppError("CONFLICT", "Only an unfinished aligned hash can be checkpointed.", 409);
-    return HashCheckpoint.parse({ version: 1, bytes: this.length, words: this.get() });
+    return HashCheckpoint.parse({ version: 1, bytes: this.length, words: Array.from(this.S) });
   }
 }
