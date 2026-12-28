@@ -25,12 +25,29 @@ Use the title **iCloud Reminders MCP Server for Cloudflare Workers** and a repos
 `icloud-reminders-mcp-for-cloudflare-workers`. The repository is MIT-licensed; preserve the
 reference and vendored notices. Enable GitHub private vulnerability reporting after publication,
 enable branch protection/required CI checks, and keep production secrets out of GitHub Actions.
-Dependabot combines weekly npm and GitHub Actions version updates into one multi-ecosystem PR,
-including major upgrades. Security fixes are grouped separately per ecosystem when alerts arrive.
-Its workflow enables squash auto-merge for bot dependency PRs without executing PR code.
-Auto-merge waits for all four required CI checks, an up-to-date branch and resolved conversations.
-Contributor PRs still need an explicit merge choice. Merged head branches are
-deleted automatically. Keep auto-merge and branch protection enabled; do not bypass failing checks.
+Dependabot groups weekly minor and patch updates by runtime, build tooling and GitHub Actions.
+Major updates arrive separately. Security fixes are grouped per ecosystem.
+The auto-merge workflow queues all eligible Dependabot PRs for squash merge. The four required
+checks, branch freshness and conversation rules still apply. Dependency health retries a
+transport failure once and reports PRs blocked for 24 hours.
+
+### Reviewing an automated repair
+
+On public repositories, a failed npm Dependabot PR can trigger up to two proposed edits.
+Only changes to existing npm manifests are eligible. The job runs a checksum-pinned copy of
+Qwen2.5-Coder 3B with llama.cpp on the standard Linux runner. No API key is required.
+The model receives selected diagnostics and four build adapters. It can propose one exact
+replacement per candidate in the Vite or Cloudflare config, Miniflare helper or output packager.
+The workflow treats proposals as untrusted code and tests them in separate read-only jobs.
+A passing proposal leaves the original checks red until a reviewed fix lands.
+
+1. Open the failing CI run and download the `dependency-repair-<sha>` artifact within seven days.
+2. Inspect `repair.patch` for unintended changes, especially to bindings, persistence and network access.
+3. On a new branch from the tested dependency revision, run `git apply --check repair.patch`
+   and apply the patch after review. Run the normal checks and open a replacement PR against main.
+
+The workflow cannot push, approve or merge. If no proposal passes, use the failed CI logs
+and the daily dependency health report to plan a manual migration.
 
 ## Updating a private ChatGPT Site
 

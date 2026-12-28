@@ -1,4 +1,4 @@
-import { Miniflare } from "miniflare";
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -19,7 +19,7 @@ export async function verifyRequestDrivenJobs(options, authHeaders) {
       SyntheticFutureListField: { type: "STRING", value: "preserve-this-list-field" },
     } }]]);
   let modifies = 0;
-  const worker = new Miniflare({
+  const worker = createMiniflare({
     ...options, name: "standalone-request-driven-acceptance",
     bindings: { ...options.bindings, LIVE_APPLE_CONNECTION_APPROVED: "controlled-device-v2", APPLE_CRYPTO_REVIEW_APPROVED: "device-proof-v2" },
     d1Databases: { DB: "standalone-request-driven-acceptance" },

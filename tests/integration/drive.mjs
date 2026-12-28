@@ -1,3 +1,4 @@
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
 import { DRIVE_FILE_BYTES, DRIVE_STREAM_FILE_BYTES } from "../../src/drive/limits.ts";
 // One production-bundle Drive journey in workerd, backed only by synthetic Apple responses.
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { Log, LogLevel } from "miniflare";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { Envelopes } from "../../src/crypto/envelopes.ts";
 import { loginAssurance } from "../../src/auth/apple/policy.ts";
@@ -149,11 +150,11 @@ export async function verifyDrive(options) {
 
   let worker;
   try {
-    worker = new Miniflare({
+    worker = createMiniflare({
       ...options,
       name: "drive-acceptance",
-      d1Persist: false,
-      r2Buckets: ["BUCKET"], r2Persist: false,
+      resourcePersistencePath: undefined,
+      r2Buckets: ["BUCKET"],
       d1Databases: { DB: "drive-acceptance-db" },
       bindings: {
         ...options.bindings,

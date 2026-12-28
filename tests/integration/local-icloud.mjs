@@ -1,4 +1,5 @@
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
+import { Log, LogLevel } from "miniflare";
 import assert from "node:assert/strict";
 import http from "node:http";
 import NodeWebSocket, { WebSocketServer } from "ws";
@@ -23,7 +24,7 @@ const push = createLocalPushRelay({ observe: async summary => pushObservations.p
   assert.equal(options.followRedirects, false); assert.equal(options.perMessageDeflate, false);
   return new NodeWebSocket(echoOrigin + (url.endsWith("/cc") ? "/reject" : "/echo"), options);
 } });
-const worker = new Miniflare({ host: "127.0.0.1", port: 0, log: new Log(LogLevel.ERROR), workers: [
+const worker = createMiniflare({ host: "127.0.0.1", port: 0, log: new Log(LogLevel.ERROR), workers: [
   { name: "gateway-test", modules: true, scriptPath: new URL("../../scripts/dev/local-icloud-gateway.mjs", import.meta.url).pathname, compatibilityDate: "2026-05-15", bindings: { LOCAL_ORIGIN: origin, LOCAL_OWNER: "isolated-owner", LOCAL_ACCESS: "test-access" }, serviceBindings: { APP: "test-app" } },
   { name: "test-app", modules: true, script: `export default { async fetch(request) { return Response.json({user:request.headers.get('oai-authenticated-user-id'), email:request.headers.get('oai-authenticated-user-email'), cookie:request.headers.get('cookie'), forwarded:request.headers.get('x-forwarded-host')}); } }` },
   { name: "test-push", modules: true, outboundService: request => push.fetch(request), script: `export default { async fetch(request) {

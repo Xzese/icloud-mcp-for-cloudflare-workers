@@ -761,9 +761,10 @@ docs/                Architecture and release guidance
 ```
 
 Copy `wrangler.toml` to ignored `wrangler.production.toml` for your own deployment settings.
-Deployment preparation produces ignored `wrangler.generated.toml`. The minimal
-`wrangler.build.toml` isolates framework builds from production settings. Vite generates
-`dist/server/wrangler.json` internally; that generated file is not an editable source configuration.
+Deployment preparation produces ignored `wrangler.generated.toml`. The framework uses
+`cloudflare.config.ts` for local bindings and entrypoints. After Vite builds the Worker,
+`scripts/build/worker-output.mjs` packages the bundle and assets in `dist/` and generates
+`dist/server/wrangler.json`. Edit the source configuration to change build settings.
 
 The source contains `apple_session_state` and the additive encrypted job ledger. The Worker uses
 native D1 prepared statements. The Sites build packages the immutable `migrations/` history.

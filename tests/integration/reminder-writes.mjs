@@ -1,7 +1,7 @@
 // Synthetic create/edit acceptance journeys against the production Worker bundle.
 // Every outbound request is intercepted here; no Apple account or network is used.
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
 import assert from "node:assert/strict";
-import { Miniflare } from "miniflare";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv-provider.js";
 import { readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
@@ -156,7 +156,7 @@ function requestHeaders(user, requestOrigin, method) {
 
 export async function verifyReminderWrites(options) {
   assert.ok(Array.isArray(options.modules) && options.modules.length > 0, "Pass the exact built Worker modules from worker.mjs.");
-  assert.ok(options.d1Persist, "Pass the disposable D1 persistence directory from worker.mjs.");
+  assert.ok(options.resourcePersistencePath, "Pass the disposable D1 persistence directory from worker.mjs.");
   const owner = options.bindings.REMINDERS_OWNER_ID;
   const origin = options.bindings.APP_ORIGIN;
   assert.ok(owner && origin, "Pass the authenticated owner and private Site origin from worker.mjs.");
@@ -716,7 +716,7 @@ export async function verifyReminderWrites(options) {
       }
       return jsonResponse({ serverErrorCode: "UNEXPECTED_SYNTHETIC_REQUEST" }, 500);
     };
-    const worker = new Miniflare({
+    const worker = createMiniflare({
       ...options,
       name: `reminder-write-acceptance-${randomUUID()}`,
       d1Databases: { ...options.d1Databases, DB: `reminder-write-acceptance-${randomUUID()}` },

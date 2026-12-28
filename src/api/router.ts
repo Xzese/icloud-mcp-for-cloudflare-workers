@@ -24,7 +24,7 @@ async function readJSON(request: Request, limit = 12_288): Promise<unknown> {
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "x-robots-tag": "noindex, nofollow, noarchive, nosnippet", "referrer-policy": "no-referrer" } });
-export async function applicationRoute(request: Request, env: RuntimeEnv, credentialJS?: string): Promise<Response | null> {
+export async function applicationRoute(request: Request, env: RuntimeEnv, credentialJS?: string, ctx?: Pick<ExecutionContext, "waitUntil">): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   if (path !== "/mcp" && path !== "/connect/apple" && !path.startsWith("/api/")) return null;
   const requestId = crypto.randomUUID();
@@ -41,7 +41,7 @@ export async function applicationRoute(request: Request, env: RuntimeEnv, creden
         return json(await probeDriveContentSocket());
       }
       const response = transfer.kind === "upload"
-        ? await driveUploadSocket(request, env, service, claim.id, claim)
+        ? await driveUploadSocket(request, env, service, claim.id, claim, ctx)
         : await service.downloadContent(claim.id, request.signal, request.headers.get("range"), claim);
       response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet");
       response.headers.set("Referrer-Policy", "no-referrer");
@@ -69,7 +69,7 @@ export async function applicationRoute(request: Request, env: RuntimeEnv, creden
     }
     if (request.method === "GET") {
       const streamUpload = /^\/api\/drive\/uploads\/([a-f0-9-]{36})\/stream$/i.exec(path);
-      if (streamUpload) return await driveUploadSocket(request, env, new DriveService(env, owner), z.string().uuid().parse(streamUpload[1]).toLowerCase());
+      if (streamUpload) return await driveUploadSocket(request, env, new DriveService(env, owner), z.string().uuid().parse(streamUpload[1]).toLowerCase(), undefined, ctx);
       if (path === "/api/settings") return json(await new ServiceSettingsRepository(env, owner).load());
       const download = /^\/api\/drive\/downloads\/([a-f0-9-]{36})$/i.exec(path);
       if (download) return await new DriveService(env, owner).downloadContent(z.string().uuid().parse(download[1]), request.signal, request.headers.get("range"));

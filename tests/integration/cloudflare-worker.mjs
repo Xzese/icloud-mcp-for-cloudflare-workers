@@ -1,5 +1,6 @@
 // Smoke journey through the built standalone edge. Synthetic JWT/JWKS only.
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
+import { Log, LogLevel } from "miniflare";
 import { fetch as mockFetch, MockAgent } from "undici";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import assert from "node:assert/strict";
@@ -34,11 +35,11 @@ const options = {
   modules: [join(server, "index.js"), ...paths.filter(path => path !== join(server, "index.js"))].map(path => ({ type: "ESModule", path })),
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
   bindings: { APP_ORIGIN: origin, REMINDERS_OWNER_ID: owner, TEAM_DOMAIN: issuer, POLICY_AUD: "synthetic-audience", ENCRYPTION_KEY_ID: "synthetic", ENCRYPTION_KEYS_JSON: JSON.stringify({ synthetic: randomBytes(32).toString("base64") }) },
-  d1Databases: { DB: "synthetic-reminders-access" }, d1Persist: directory,
+  d1Databases: { DB: "synthetic-reminders-access" }, resourcePersistencePath: directory,
   assets: { directory: join(root, "dist/client"), routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true } },
   outboundService: request => mockFetch(request.url, { method: request.method, headers: Object.fromEntries(request.headers), body: request.body, duplex: "half", redirect: "manual", signal: request.signal, dispatcher: mock }), log: new Log(LogLevel.ERROR),
 };
-const worker = new Miniflare(options);
+const worker = createMiniflare(options);
 try {
   const db = await worker.getD1Database("DB");
   await db.prepare(await readFile(join(root, "schema.sql"), "utf8")).run();

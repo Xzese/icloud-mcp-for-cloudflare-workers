@@ -7,7 +7,7 @@ import credentialJS from "virtual:apple-credential-script";
 
 const worker = {
   async fetch(request: Request, env: Cloudflare.Env & RuntimeEnv, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
-    const appResponse = await applicationRoute(request, env, credentialJS);
+    const appResponse = await applicationRoute(request, env, credentialJS, ctx);
     if (appResponse) return appResponse;
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and

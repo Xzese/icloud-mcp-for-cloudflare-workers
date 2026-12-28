@@ -1,0 +1,51 @@
+name: Check dependency repair
+on:
+  workflow_call:
+    inputs:
+      patch:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Apply proposed patch
+        env:
+          PATCH: ${{ inputs.patch }}
+        run: printf '%s' "$PATCH" | base64 --decode | git apply --index
+      - name: Check both deployments with synthetic data
+        run: |
+          npm run install:ci
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run public-config:check
+          npm run build
+          npm run test:worker
+          npm run test:local
+          npm run verify:artifact
+          npm run build:check
+      - name: Prepare original proposal for human review
+        env:
+          PATCH: ${{ inputs.patch }}
+        run: |
+          printf '%s' "$PATCH" | base64 --decode > "$RUNNER_TEMP/repair.patch"
+          echo "Review repair.patch for $GITHUB_SHA. No changes were pushed or merged." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-repair-${{ github.sha }}
+          path: ${{ runner.temp }}/repair.patch
+          if-no-files-found: error
+          retention-days: 7

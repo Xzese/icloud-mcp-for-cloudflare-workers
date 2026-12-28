@@ -40,7 +40,7 @@ export async function driveStoredUploadSocket(request: Request, service: DriveSe
 
 // The browser sends exactly one frame per server credit. Credits follow reads
 // by the existing Apple upload stream, bounding queued bytes without R2.
-export async function driveUploadSocket(request: Request, env: RuntimeEnv, service: DriveService, operationId: string, claim?: TransferClaim) {
+export async function driveUploadSocket(request: Request, env: RuntimeEnv, service: DriveService, operationId: string, claim?: TransferClaim, ctx?: Pick<ExecutionContext, "waitUntil">) {
   if (request.method !== "GET" || request.headers.get("upgrade")?.toLowerCase() !== "websocket") throw new AppError("VALIDATION_ERROR", "A WebSocket upgrade is required.", 426);
   if ((!claim || request.headers.has("origin")) && request.headers.get("origin") !== env.APP_ORIGIN || request.headers.get("sec-fetch-site") === "cross-site") throw new AppError("FORBIDDEN", "Use this private Site's upload form or an authorized transfer client.", 403);
   const protocol = request.headers.get("sec-websocket-protocol");
@@ -116,11 +116,13 @@ export async function driveUploadSocket(request: Request, env: RuntimeEnv, servi
     })().catch(fail);
   });
   if (intent.size === 0) void closeInput().catch(fail);
-  void service.uploadStreamContent(operationId, source, abort.signal, claim, pull).then(result => {
+  const completion = service.uploadStreamContent(operationId, source, abort.signal, claim, pull).then(result => {
     if (closed) return;
     send({ type: "result", operation: result });
     finished = true; stop(undefined);
     server.close(1000, "Upload result saved.");
   }).catch(fail);
+  // Let the operation ledger record an uncertain outcome after a peer disconnects.
+  ctx?.waitUntil(completion);
   return new Response(null, { status: 101, webSocket: client, headers: { "sec-websocket-protocol": protocol!, "cache-control": "private, no-store" } });
 }
