@@ -1,6 +1,7 @@
 // Owner-authorised local rollout only. No credentials are exported and outbound
 // requests are disabled throughout migration and compatible cold-start checks.
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { createMiniflare, updateMiniflare } from "../lib/miniflare.mjs";
+import { Log, LogLevel } from "miniflare";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -69,7 +70,7 @@ let appleRequests = 0;
 const options = {
   name: "local-reminders-app", modulesRoot: serverRoot, modules,
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
-  log: new Log(LogLevel.ERROR), d1Persist: join(state, "d1"),
+  log: new Log(LogLevel.ERROR), resourcePersistencePath: state,
   d1Databases: { DB: "isolated-local-icloud" },
   assets: { directory: join(root, "dist/client"), routerConfig: { has_user_worker: true } },
   bindings: { APP_ORIGIN: origin, REMINDERS_OWNER_ID: keys.owner, ENCRYPTION_KEY_ID: "local-live",
@@ -77,13 +78,13 @@ const options = {
     LIVE_APPLE_CONNECTION_APPROVED: "controlled-device-v2", APPLE_CRYPTO_REVIEW_APPROVED: "device-proof-v2" },
   outboundService: async () => { appleRequests++; throw new Error("Apple requests are forbidden during retention migration."); },
 };
-const worker = new Miniflare(options);
+const worker = createMiniflare(options);
 try {
   let db = await worker.getD1Database("DB");
   const readRow = () => db.prepare("SELECT * FROM apple_session_state WHERE owner_id = ? AND account_id = 'apple-reminders'").bind(keys.owner).first();
   const bound = await readRow();
   if (!bound || bound.generation !== row.generation || bound.version !== row.version || bound.envelope !== row.envelope) throw new Error("The runtime binding does not match the inspected saved session. Nothing was migrated.");
-  await worker.setOptions({ ...options, bindings: { ...options.bindings,
+  await updateMiniflare(worker, { ...options, bindings: { ...options.bindings,
     APPLE_SESSION_RETENTION_MIGRATION_JSON: JSON.stringify({ migrationId: randomUUID(), owner: keys.owner, account: "apple-reminders", generation: row.generation }) } });
   // This is an internal authorised runtime dispatch, not an externally
   // supplied owner header or a public migration/reconnect endpoint.
@@ -99,7 +100,7 @@ try {
   if (!isDeepStrictEqual(oldData, newData) || committed.generation !== row.generation ||
     newLogin.verifiedAt !== oldLogin.verifiedAt || newLogin.expiresAt !== oldLogin.verifiedAt + SESSION_RETENTION_MS ||
     newLogin.version !== 3 || status.expiresAt !== newLogin.expiresAt || appleRequests !== 0) throw new Error("The migration preservation checks failed. Do not reconnect or restore an old snapshot.");
-  await worker.setOptions(options);
+  await updateMiniflare(worker, options);
   db = await worker.getD1Database("DB");
   const restored = await (await statusRequest()).json();
   if (restored.expiresAt !== newLogin.expiresAt || restored.generation !== row.generation || appleRequests !== 0) throw new Error("Compatible restoration after removing migration approval failed.");

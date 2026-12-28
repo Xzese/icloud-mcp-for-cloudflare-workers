@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { packageWorker } from "./worker-output.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readExecutionProfile } from "../lib/execution-profile.mjs";
@@ -10,6 +12,9 @@ const managedLinux = readExecutionProfile() === "managed-linux";
 // Dependency PRs should ship current notices in the same build, without a
 // separate generated-file PR. Installed metadata also covers nested versions.
 if (command === "build") {
+  for (const path of ["dist/server", "dist/client", ".cloudflare/output"]) {
+    await rm(path, { recursive: true, force: true });
+  }
   const notices = spawnSync(process.execPath, [
     fileURLToPath(new URL("../release/generate-notices.mjs", import.meta.url)),
   ], { stdio: "inherit" });
@@ -22,7 +27,10 @@ if (managedLinux && command === "build") {
     fileURLToPath(new URL("./build-verified.sh", import.meta.url)), ...args,
   ], { stdio: "inherit" });
   if (result.error) throw result.error;
-  if (result.status === 0) await sanitizeBuild();
+  if (result.status === 0) {
+    await packageWorker();
+    await sanitizeBuild();
+  }
   process.exit(result.status ?? 1);
 }
 
@@ -35,7 +43,10 @@ if (command === "build") {
   // parent can remove copied local credential files before returning success.
   const result = spawnSync(process.execPath, [fileURLToPath(cli), command, ...args], { stdio: "inherit" });
   if (result.error) throw result.error;
-  if (result.status === 0) await sanitizeBuild();
+  if (result.status === 0) {
+    await packageWorker();
+    await sanitizeBuild();
+  }
   process.exit(result.status ?? 1);
 }
 process.argv = [process.execPath, fileURLToPath(cli), command,

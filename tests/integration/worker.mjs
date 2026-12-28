@@ -1,5 +1,6 @@
 // Acceptance journey against the exact production bundle in workerd, with synthetic data.
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
+import { Log, LogLevel } from "miniflare";
 import { fetch as mockFetch, MockAgent } from "undici";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
@@ -28,7 +29,7 @@ const options = {
   modules: [entrypoint, ...paths.filter((p) => p !== entrypoint)].map((path) => ({ type: "ESModule", path })),
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
   bindings: { APP_ORIGIN: origin, REMINDERS_OWNER_ID: owner, ENCRYPTION_KEY_ID: "synthetic", ENCRYPTION_KEYS_JSON: JSON.stringify({ synthetic: secret }) },
-  d1Databases: { DB: "reminders-acceptance-db" }, d1Persist: directory,
+  d1Databases: { DB: "reminders-acceptance-db" }, resourcePersistencePath: directory,
   assets: { directory: join(root, "dist/client"), routerConfig: { has_user_worker: true } }, log: new Log(LogLevel.ERROR),
 };
 let worker;
@@ -54,7 +55,7 @@ function socketMessages(socket) {
   };
 }
 try {
-  worker = new Miniflare(options); const db = await worker.getD1Database("DB");
+  worker = createMiniflare(options); const db = await worker.getD1Database("DB");
   const schema = await readFile(join(root, "schema.sql"), "utf8");
   // Upgrade an existing Sites database using the actual packaged migration
   // history. Rewriting an applied initializer would leave job tables absent.
@@ -239,7 +240,7 @@ try {
     // web-standard fields instead of passing a version-branded Request object.
     return mockFetch(req.url, { method: req.method, headers: Object.fromEntries(req.headers), body: req.body, duplex: "half", redirect: "manual", signal: req.signal, dispatcher: fetchMock });
   } };
-  await worker.dispose(); worker = new Miniflare(enabledOptions);
+  await worker.dispose(); worker = createMiniflare(enabledOptions);
   const openAuth = async (generation, requestOrigin = origin) => worker.dispatchFetch(`${origin}/api/auth/socket?generation=${generation}`, { headers: { "oai-authenticated-user-id": owner, upgrade: "websocket", origin: requestOrigin, "sec-websocket-protocol": "reminders-auth-v2" } });
   assert.equal((await openAuth(0, "https://evil.example")).status, 403);
   const credentialPage = await request("/connect/apple"); assert.equal(credentialPage.status, 200);
@@ -280,7 +281,7 @@ try {
   const beforeSchemaRepeat = (await sessionDB.prepare("SELECT * FROM apple_session_state").all()).results;
   await sessionDB.prepare(schema).run();
   assert.deepEqual((await sessionDB.prepare("SELECT * FROM apple_session_state").all()).results, beforeSchemaRepeat);
-  await worker.dispose(); worker = new Miniflare(enabledOptions);
+  await worker.dispose(); worker = createMiniflare(enabledOptions);
   const restoredApple = await (await request("/api/connection")).json(); assert.equal(restoredApple.state, "READY"); assert.equal(restoredApple.capabilities.liveRead, true); assert.equal(restoredApple.capabilities.listReminders, true); assert.equal(restoredApple.capabilities.allOpenReminders, true); assert.equal(restoredApple.capabilities.search, true); assert.equal(restoredApple.liveReadValidated, undefined); assert.equal(restoredApple.validation, undefined); assert.equal(restoredApple.writeEnabled, true);
   const compoundResponse = await request("/api/apple/read", { method: "POST", body: { action: "reminders", expectedGeneration: empty.generation, listId: "List/SYNTHETIC", includeCompleted: true, limit: 1 } });
   const compound = await compoundResponse.json(); assert.equal(compoundResponse.status, 200, JSON.stringify(compound)); assert.equal(compound.result.records.length, 1); assert.equal(compound.result.auxiliaryRecordCounts.Alarm, 1); assert.equal(compound.result.auxiliaryRecordCounts.List, 1); assert.equal(compound.result.auxiliaryDetailsIncluded, true); assert.equal(compound.liveReadValidated, false);
@@ -354,7 +355,7 @@ try {
   assert.equal((await request("/api/apple/read", { method: "POST", body: { action: "reminders", expectedGeneration: empty.generation, listId: "List/SYNTHETIC", includeCompleted: true, limit: 1 } })).status, 409);
   fetchMock.assertNoPendingInterceptors();
   await worker.dispose();
-  worker = new Miniflare(enabledOptions);
+  worker = createMiniflare(enabledOptions);
   const directDB = await worker.getD1Database("DB");
   await directDB.prepare("INSERT OR IGNORE INTO apple_session_state (owner_id, account_id) VALUES (?, 'apple-reminders')").bind(owner).run();
   const directStatus = await (await request("/api/connection")).json();

@@ -1,43 +1,15 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
-import hostingConfig from "./.openai/hosting.json";
 import { readExecutionProfile } from "./scripts/lib/execution-profile.mjs";
 import { sites } from "./scripts/build/sites-vite-plugin";
 import { connectorPreview } from "./scripts/build/connector-preview-plugin.mjs";
 import { appleCredential } from "./scripts/build/apple-credential-plugin";
 import { fileURLToPath } from "node:url";
 
-const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
-  "00000000-0000-4000-8000-000000000000";
-
-const { d1, r2 } = hostingConfig;
-
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
 const managedLinux = readExecutionProfile() === "managed-linux";
 const standalone = process.env.REMINDERS_DEPLOYMENT === "cloudflare";
-
-const localBindingConfig = {
-  main: fileURLToPath(new URL(standalone ? "./src/index.ts" : "./src/worker.ts", import.meta.url)),
-  compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
-  d1_databases: d1
-    ? [
-        {
-          binding: d1,
-          database_name: "site-creator-d1",
-          database_id: SITE_CREATOR_PLACEHOLDER_DATABASE_ID,
-        },
-      ]
-    : [],
-  r2_buckets: r2
-    ? [
-        {
-          binding: r2,
-          bucket_name: "site-creator-r2",
-        },
-      ]
-    : [],
-};
 
 export default defineConfig(async ({ command }) => {
   // Use Miniflare's local Request.cf placeholder unless fetching is requested.
@@ -68,35 +40,28 @@ export default defineConfig(async ({ command }) => {
       vinext(),
       ...(!standalone ? [sites({ mockAuth: !managedLinux }), connectorPreview()] : []),
       cloudflare({
-        // Keep the public standalone deployment template out of framework builds.
-        configPath: "./wrangler.build.toml",
+        types: { generate: false },
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         inspectorPort: false,
-        config: {
-          ...localBindingConfig,
-          ...(command === "serve" && !standalone
-            ? {
-                services: [
-                  {
-                    binding: "CONNECTORS",
-                    service: "sites-connector-preview",
-                    entrypoint: "ConnectorPreview",
-                  },
-                ],
-              }
-            : {}),
-        },
         ...(command === "serve" && !standalone
           ? {
-              auxiliaryWorkers: [
-                {
-                  config: {
-                    name: "sites-connector-preview",
-                    main: "./src/platform/connector-preview-worker.mjs",
-                    compatibility_date: "2026-05-15",
+              config: ({ worker, ...config }) => ({
+                ...config,
+                worker: {
+                  ...worker,
+                  env: {
+                    ...worker.env,
+                    CONNECTORS: { type: "worker", worker: "sites-connector-preview", exportName: "ConnectorPreview" },
                   },
                 },
-              ],
+              }),
+              auxiliaryWorkers: [{
+                config: {
+                  name: "sites-connector-preview",
+                  entrypoint: fileURLToPath(new URL("./src/platform/connector-preview-worker.mjs", import.meta.url)),
+                  compatibilityDate: "2026-05-15",
+                },
+              }],
             }
           : {}),
       }),

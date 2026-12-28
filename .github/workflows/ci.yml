@@ -31,7 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - name: Check bounded dependency retry and stale reporting
-        run: python3 -m unittest discover -s .github/scripts -p 'test_dependency_health.py'
+        run: python3 -m unittest discover -s .github/scripts -p 'test_dependency_*.py'
 
   sites-worker:
     name: Sites Worker
@@ -100,3 +100,58 @@ jobs:
           printf '%s  %s\n' "$GITLEAKS_SHA256" "$archive" | sha256sum --check
           tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git . --log-opts=--all --redact=100 --no-banner --verbose
+
+  propose:
+    name: Suggest dependency repair
+    needs: [quality, sites-worker, cloudflare-worker, repository-safety]
+    if: >-
+      failure() && !cancelled() && github.event_name == 'pull_request' &&
+      github.run_attempt == 1 && !github.event.repository.private &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'dependabot/npm_and_yarn/') &&
+      needs.repository-safety.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      first: ${{ steps.generate.outputs.patch1 }}
+      second: ${{ steps.generate.outputs.patch2 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: inspect
+        run: python3 -B .github/scripts/dependency_repair.py inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Fetch and verify CPU inference tools
+        if: steps.inspect.outputs.eligible == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir llama
+          curl -fsSL --retry 2 https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-ubuntu-x64.tar.gz -o llama.tar.gz
+          echo '225f8bc8050b5a897390e2d686dff5c61603c1f830351d2c2563855ad09f9dd5  llama.tar.gz' | sha256sum -c
+          tar -xzf llama.tar.gz -C llama --strip-components=1
+          curl -fsSL --retry 2 https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/f74adce6aa16316c625447af059dbebe4983757c/qwen2.5-coder-3b-instruct-q4_k_m.gguf -o llama/model.gguf
+          echo '724fb256bec1ff062b2f65e4569e871ad2e95ab2a3989723d1769c54294730b7  llama/model.gguf' | sha256sum -c
+      - id: generate
+        if: steps.inspect.outputs.eligible == 'true'
+        run: python3 -B .github/scripts/dependency_repair.py generate
+
+  check-first:
+    needs: propose
+    if: "!cancelled() && needs.propose.result == 'success' && needs.propose.outputs.first != ''"
+    uses: ./.github/workflows/check-repair.yml
+    with:
+      patch: ${{ needs.propose.outputs.first }}
+
+  check-second:
+    needs: [propose, check-first]
+    if: "!cancelled() && needs.check-first.result == 'failure' && needs.propose.outputs.second != ''"
+    uses: ./.github/workflows/check-repair.yml
+    with:
+      patch: ${{ needs.propose.outputs.second }}

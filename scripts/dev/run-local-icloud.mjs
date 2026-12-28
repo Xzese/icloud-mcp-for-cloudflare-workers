@@ -1,5 +1,6 @@
 import "../lib/sites-env.mjs";
-import { Miniflare, Log, LogLevel, Response as WorkerResponse } from "miniflare";
+import { createMiniflare } from "../lib/miniflare.mjs";
+import { Log, LogLevel, Response as WorkerResponse } from "miniflare";
 import { fetch as nodeFetch } from "undici";
 import { readFile, readdir, appendFile, stat, rename, cp, mkdtemp, rm } from "node:fs/promises";
 import { rmSync } from "node:fs";
@@ -165,8 +166,8 @@ async function contentFailure(url, { status, bytesRead, startedAt, deadline, req
     bytesRead, elapsedMs: Date.now() - startedAt, failure: error?.code === "LOCAL_RESPONSE_BYTE_BUDGET" ? "response-byte-budget" : deadline.timedOut() ? "timeout" : request.signal.aborted ? "incoming-abort" : "transport-failure" });
 }
 const push = createLocalPushRelay({ observe });
-const worker = new Miniflare({
-  host: "127.0.0.1", port, inspectorPort: 0, log: new Log(LogLevel.ERROR), d1Persist: join(state, "d1"),
+const worker = createMiniflare({
+  host: "127.0.0.1", port, inspectorPort: 0, log: new Log(LogLevel.ERROR), resourcePersistencePath: state,
   workers: [
     { name: "local-front-door", modules: true, scriptPath: join(root, "scripts/dev/local-icloud-gateway.mjs"), compatibilityDate: config.compatibility_date,
       bindings: { LOCAL_ORIGIN: origin, LOCAL_OWNER: keys.owner, LOCAL_ACCESS: randomBytes(32).toString("hex") }, serviceBindings: { APP: "local-reminders-app" } },

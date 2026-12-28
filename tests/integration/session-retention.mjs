@@ -1,4 +1,4 @@
-import { Miniflare } from "miniflare";
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { Envelopes } from "../../src/crypto/envelopes.ts";
@@ -44,7 +44,7 @@ export async function verifySessionRetention(options) {
     bindings: { ...options.bindings, LIVE_APPLE_CONNECTION_APPROVED: "controlled-device-v2", APPLE_CRYPTO_REVIEW_APPROVED: "device-proof-v2",
       APPLE_SESSION_RETENTION_MIGRATION_JSON: JSON.stringify({ migrationId: "synthetic-approved-migration", owner, account: "apple-reminders", generation: 7 }) },
   };
-  let worker = new Miniflare(compatibleOptions);
+  let worker = createMiniflare(compatibleOptions);
   const request = (path, { user = owner, body } = {}) => worker.dispatchFetch(origin + path, {
     headers: { ...(user ? { "oai-authenticated-user-id": user } : {}), ...(body ? { origin, "content-type": "application/json", accept: "application/json, text/event-stream" } : {}) },
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
@@ -74,7 +74,7 @@ export async function verifySessionRetention(options) {
     await worker.dispose();
     const { APPLE_SESSION_RETENTION_MIGRATION_JSON: unused, ...bindings } = compatibleOptions.bindings;
     void unused;
-    worker = new Miniflare({ ...compatibleOptions, bindings: { ...bindings, APPLE_SESSION_RENEWAL_ENABLED: "saved-tokens-v1", APPLE_SESSION_RETENTION_WRITES: "absolute-30d-v1" } });
+    worker = createMiniflare({ ...compatibleOptions, bindings: { ...bindings, APPLE_SESSION_RENEWAL_ENABLED: "saved-tokens-v1", APPLE_SESSION_RETENTION_WRITES: "absolute-30d-v1" } });
     db = await worker.getD1Database("DB");
     const restarted = await (await request("/api/connection")).json();
     assert.equal(restarted.expiresAt, status.expiresAt); assert.equal(restarted.generation, 7); assert.equal(appleRequests, 0);
@@ -101,7 +101,7 @@ export async function verifySessionRetention(options) {
     assert.ok(limitedStatus.nextRetryAt >= Date.now() + 7_190_000);
     const requestsBeforeRestart = appleRequests;
     await worker.dispose();
-    worker = new Miniflare({ ...compatibleOptions, bindings: { ...bindings, APPLE_SESSION_RENEWAL_ENABLED: "saved-tokens-v1" } });
+    worker = createMiniflare({ ...compatibleOptions, bindings: { ...bindings, APPLE_SESSION_RENEWAL_ENABLED: "saved-tokens-v1" } });
     assert.equal((await request("/api/apple/read", { body: { action: "current-lists", expectedGeneration: 7 } })).status, 429);
     assert.equal(appleRequests, requestsBeforeRestart);
     assert.equal((await (await request("/api/connection")).json()).expiresAt, status.expiresAt);

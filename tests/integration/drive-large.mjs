@@ -1,5 +1,6 @@
 // Full production Worker, actual D1/R2 bindings, and synthetic Apple services.
 // Payloads are generated and hashed incrementally, including beyond 2 GiB.
+import { createMiniflare } from "../../scripts/lib/miniflare.mjs";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import http from "node:http";
 import { Readable } from "node:stream";
 import { fetch as nodeFetch } from "undici";
-import { Miniflare, Log, LogLevel } from "miniflare";
+import { Log, LogLevel } from "miniflare";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { Envelopes } from "../../src/crypto/envelopes.ts";
 import { loginAssurance } from "../../src/auth/apple/policy.ts";
@@ -140,7 +141,7 @@ export async function verifyMultipartDrive(options, { bytes = DRIVE_UPLOAD_PART_
   };
   let worker;
   try {
-    worker = new Miniflare({ ...options, name: "multipart-drive-acceptance", d1Databases: { DB: "multipart-drive-db" }, d1Persist: false, r2Buckets: streaming ? [] : ["BUCKET"], r2Persist: false,
+    worker = createMiniflare({ ...options, name: "multipart-drive-acceptance", d1Databases: { DB: "multipart-drive-db" }, resourcePersistencePath: undefined, r2Buckets: streaming ? [] : ["BUCKET"],
       // Route synthetic uploads through the fake HTTP origin; socket wire tests are separate.
       bindings: { DRIVE_UPLOAD_TRANSPORT: "fetch", ...options.bindings, APP_ORIGIN: origin, REMINDERS_OWNER_ID: owner, TEAM_DOMAIN: team, POLICY_AUD: audience, ENCRYPTION_KEY_ID: "synthetic", ENCRYPTION_KEYS_JSON: JSON.stringify({ synthetic: secret }), LIVE_APPLE_CONNECTION_APPROVED: "controlled-device-v2", APPLE_CRYPTO_REVIEW_APPROVED: "device-proof-v2", APPLE_SESSION_RETENTION_WRITES: "absolute-30d-v1" }, outboundService, log: new Log(LogLevel.ERROR) });
     const db = await worker.getD1Database("DB"), bucket = streaming ? null : await worker.getR2Bucket("BUCKET");
@@ -169,7 +170,9 @@ export async function verifyMultipartDrive(options, { bytes = DRIVE_UPLOAD_PART_
       const headers = { ...(capability ? authorized.transfer.headers : { "oai-authenticated-user-id": owner, "cf-access-jwt-assertion": assertion, origin }), upgrade: "websocket", "sec-websocket-protocol": relay ? DRIVE_RELAY_PROTOCOL : legacyProtocol ? DRIVE_STREAM_LEGACY_PROTOCOL : DRIVE_STREAM_PROTOCOL };
       assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: { ...headers, origin: "https://other.example.test" } })).status, 403);
       assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: { ...headers, "sec-websocket-protocol": "invalid" } })).status, 400);
-      assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: { ...headers, upgrade: "" } })).status, 426);
+      const withoutUpgrade = new Headers(headers);
+      withoutUpgrade.delete("upgrade");
+      assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: withoutUpgrade })).status, 426);
       if (capability) {
         assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: { upgrade: "websocket", "sec-websocket-protocol": relay ? DRIVE_RELAY_PROTOCOL : legacyProtocol ? DRIVE_STREAM_LEGACY_PROTOCOL : DRIVE_STREAM_PROTOCOL } })).status, 403);
         assert.equal((await worker.dispatchFetch(origin + prepared.socketPath, { headers: { ...headers, Authorization: "Bearer guessed" } })).status, 403);
